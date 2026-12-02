@@ -1,0 +1,18 @@
+# Build output
+target/
+out/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+
+# Generated datasets and benchmark results
+data/generated/
+bench-results/
