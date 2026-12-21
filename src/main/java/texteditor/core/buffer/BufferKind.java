@@ -2,7 +2,7 @@ package texteditor.core.buffer;
 
 import texteditor.core.WorkCounter;
 
-/** The four buffer implementations, in the order the spec introduces them. */
+/** The four buffer implementations, simplest first. */
 public enum BufferKind {
     ARRAY("Array buffer"),
     GAP("Gap buffer"),

@@ -1,6 +1,6 @@
 # Text editor
 
-DSA course project, catalog topic **Responsive Text Editor and Search Core**. A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation. The spec is [docs/spec.md](docs/spec.md).
+DSA course project, catalog topic **Responsive Text Editor and Search Core**. A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation.
 
 ## Quick start
 
@@ -53,13 +53,13 @@ src/test/java/texteditor/    one buffer suite for all four implementations, matc
 
 The UI calls only `Editor`. The document never lives in a Swing text component; the find field holds only the query.
 
-## Decisions (spec section 6)
+## Decisions
 
 - Text is Java `char`s; files are read as UTF-8 (bad bytes become U+FFFD, a byte order mark is dropped); `\r\n` becomes `\n` on load and on paste.
 - A new edit clears redo. A typing run is one undo step until the cursor moves or another command runs; replacing the selection is one undo step (and a typing run that starts by replacing the selection stays in that step).
 - Search is case-sensitive literal text; every start counts, overlapping matches included; an empty query matches nothing.
 
-Choices the spec left open:
+Implementation choices:
 
 - **Typing into a piece structure** extends the last piece when it ends exactly where the add buffer ended, so a typed word is one piece, not one per character.
 - **The naive matcher** keeps the last m characters in a ring buffer, because the reader only goes forward. It makes the same comparisons as the textbook version that steps back.
@@ -77,7 +77,7 @@ Choices the spec left open:
 
 ## Bench
 
-`bench run` first runs `verify` (the same seeded replay on all four buffers; if their final texts differ it prints the first differing position and stops), warms up the JVM, then runs the five experiments of spec section 7. Each prints a table and writes a CSV to `bench-results/` with the median and the 95th percentile:
+`bench run` first runs `verify` (the same seeded replay on all four buffers; if their final texts differ it prints the first differing position and stops), warms up the JVM, then runs five experiments. Each prints a table and writes a CSV to `bench-results/` with the median and the 95th percentile:
 
 | File | Question |
 |---|---|
@@ -89,7 +89,7 @@ Choices the spec left open:
 
 `bench run --quick` uses smaller sizes. `bench verify --size N --edits N --seed N` runs only the check. The full run takes well under a minute.
 
-## Demo (spec section 8)
+## Demo
 
 1. `bench gen 100000 sample.txt`, then open it (Ctrl+O, or pass it on the command line) and search for `alpha`.
 2. Ctrl+Home, type a few characters, Backspace, Ctrl+Z, Ctrl+Shift+Z, then Enter in the find field. The stats panel shows each step's work.
@@ -97,4 +97,4 @@ Choices the spec left open:
 
 ## Not done
 
-As the spec's non-goals say: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor. The report and charts (build order step 5) are still to write.
+Out of scope: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor. The report and charts are still to write.

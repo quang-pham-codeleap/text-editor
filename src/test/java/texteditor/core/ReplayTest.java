@@ -17,7 +17,7 @@ import texteditor.core.search.Search;
 import texteditor.core.search.SortedArrayMatchList;
 
 /**
- * Seeded random replay against a StringBuilder reference model (spec section 7):
+ * Seeded random replay against a StringBuilder reference model:
  * 10,000 mixed edits at the start, middle, end and random positions of a
  * 100,000-character document, then undo everything and redo everything.
  *

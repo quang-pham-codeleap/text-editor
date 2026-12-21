@@ -14,7 +14,7 @@ import texteditor.core.search.Search;
  * edits the buffer, records the undo step, updates the matches and keeps the
  * work of each part for the stats panel.
  *
- * <p>Rules (spec section 6): a new edit clears redo; consecutive typed
+ * <p>Rules: a new edit clears redo; consecutive typed
  * characters are one undo step until the cursor moves or another command
  * runs; replacing the selection is one undo step; "\r\n" becomes "\n".
  */

@@ -21,7 +21,7 @@ import texteditor.core.search.Search;
 import texteditor.core.search.SortedArrayMatchList;
 
 /**
- * The five experiments of spec section 7. Each prints a table and writes one
+ * The five benchmark experiments. Each prints a table and writes one
  * CSV file; every row reports the median and the 95th percentile over many
  * repetitions, measured after a JVM warm-up.
  */
