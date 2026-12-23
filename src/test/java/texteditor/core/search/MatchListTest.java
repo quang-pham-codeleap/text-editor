@@ -55,9 +55,29 @@ class MatchListTest {
         list.removeRange(0, 1);
         assertArrayEquals(new int[] {7, 17}, list.toArray());
         assertThrows(IndexOutOfBoundsException.class, () -> list.get(2));
-        list.clear();
+        list.setAll(new int[0]);
         assertEquals(0, list.size());
         list.checkInvariants();
+    }
+
+    /** Every small size, so that every shape of the last tree level is built, then edited. */
+    @ParameterizedTest
+    @MethodSource("lists")
+    void setAllReplacesTheListAndLeavesItEditable(Function<WorkCounter, MatchList> factory) {
+        MatchList list = factory.apply(new WorkCounter());
+        for (int size = 0; size <= 70; size++) {
+            TreeSet<Integer> expected = new TreeSet<>();
+            for (int i = 0; i < size; i++) {
+                expected.add(3 + 5 * i);
+            }
+            list.setAll(expected.stream().mapToInt(Integer::intValue).toArray());
+            assertSameAs(expected, list);
+            list.add(1);
+            expected.add(1);
+            list.removeRange(10, 30);
+            expected.subSet(10, 30).clear();
+            assertSameAs(expected, list);
+        }
     }
 
     /** Random edits the way {@link Search} applies them: remove the broken matches, shift, add new ones. */

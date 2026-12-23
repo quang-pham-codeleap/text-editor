@@ -20,6 +20,7 @@ import texteditor.core.util.AvlTree;
  * <ul>
  *   <li>get, indexAtOrAfter: O(log k)</li>
  *   <li>add, shiftFrom: O(log k)</li>
+ *   <li>setAll: O(k), built balanced from the sorted positions, without rotations</li>
  *   <li>removeRange: O((r + 1) log k) to remove r matches</li>
  * </ul>
  */
@@ -135,8 +136,22 @@ public final class MatchTree extends AvlTree<MatchTree.Node> implements MatchLis
     }
 
     @Override
-    public void clear() {
-        root = null;
+    public void setAll(int[] sorted) {
+        root = build(sorted, 0, sorted.length);
+    }
+
+    /** A balanced tree of sorted[from, to): the middle match is the root, each half a subtree. */
+    private Node build(int[] sorted, int from, int to) {
+        if (from == to) {
+            return null;
+        }
+        work.node();
+        int middle = (from + to) >>> 1;
+        Node n = new Node(middle == 0 ? sorted[0] : sorted[middle] - sorted[middle - 1]);
+        n.left = build(sorted, from, middle);
+        n.right = build(sorted, middle + 1, to);
+        update(n);
+        return n;
     }
 
     @Override
