@@ -12,16 +12,15 @@ import texteditor.core.WorkCounter;
  *   <li>line queries: O(n), a scan from the start (there is no line index)</li>
  * </ul>
  */
-public final class ArrayBuffer implements TextBuffer {
+public final class ArrayBuffer extends ScannedBuffer {
 
     private static final int SLACK = 64;
 
-    private final WorkCounter work;
     private char[] data;
     private int length;
 
     public ArrayBuffer(String text, WorkCounter work) {
-        this.work = work;
+        super(work);
         data = new char[text.length() + SLACK];
         text.getChars(0, text.length(), data, 0);
         length = text.length();
@@ -46,14 +45,6 @@ public final class ArrayBuffer implements TextBuffer {
         length += n;
     }
 
-    /** Doubles the array, copying the whole text. */
-    private void grow(int needed) {
-        char[] bigger = new char[Math.max(2 * data.length, needed + SLACK)];
-        System.arraycopy(data, 0, bigger, 0, length);
-        work.copied(length);
-        data = bigger;
-    }
-
     @Override
     public void delete(int position, int count) {
         Checks.range(position, position + count, length);
@@ -61,13 +52,6 @@ public final class ArrayBuffer implements TextBuffer {
         System.arraycopy(data, position + count, data, position, tail);
         work.copied(tail);
         length -= count;
-    }
-
-    @Override
-    public char charAt(int position) {
-        Checks.index(position, length);
-        work.visited(1);
-        return data[position];
     }
 
     @Override
@@ -83,83 +67,27 @@ public final class ArrayBuffer implements TextBuffer {
     }
 
     @Override
-    public int lineCount() {
-        int newlines = 0;
-        for (int i = 0; i < length; i++) {
-            if (data[i] == '\n') {
-                newlines++;
-            }
-        }
-        work.visited(length);
-        return newlines + 1;
-    }
-
-    @Override
-    public int lineStart(int line) {
-        if (line < 0) {
-            throw new IndexOutOfBoundsException("line " + line + " is negative");
-        }
-        if (line == 0) {
-            return 0;
-        }
-        int seen = 0;
-        for (int i = 0; i < length; i++) {
-            if (data[i] == '\n' && ++seen == line) {
-                work.visited(i + 1);
-                return i + 1;
-            }
-        }
-        work.visited(length);
-        throw new IndexOutOfBoundsException("line " + line + " outside 0.." + seen);
-    }
-
-    @Override
-    public int lineOf(int position) {
-        Checks.position(position, length);
-        int newlines = 0;
-        for (int i = 0; i < position; i++) {
-            if (data[i] == '\n') {
-                newlines++;
-            }
-        }
-        work.visited(position);
-        return newlines;
-    }
-
-    @Override
-    public CharReader reader(int position) {
-        Checks.position(position, length);
-        return new CharReader() {
-            private int next = position;
-
-            @Override
-            public boolean hasNext() {
-                return next < length;
-            }
-
-            @Override
-            public char next() {
-                if (next >= length) {
-                    throw Checks.endOfText();
-                }
-                work.visited(1);
-                return data[next++];
-            }
-
-            @Override
-            public int position() {
-                return next;
-            }
-        };
-    }
-
-    @Override
-    public int pieceCount() {
-        return 0;
-    }
-
-    @Override
     public long memoryBytes() {
         return 2L * data.length;
+    }
+
+    @Override
+    public void checkInvariants() {
+        if (length < 0 || length > data.length) {
+            throw new IllegalStateException("length " + length + " does not fit the array");
+        }
+    }
+
+    @Override
+    protected char at(int position) {
+        return data[position];
+    }
+
+    /** Doubles the array, copying the whole text. */
+    private void grow(int needed) {
+        char[] bigger = new char[Math.max(2 * data.length, needed + SLACK)];
+        System.arraycopy(data, 0, bigger, 0, length);
+        work.copied(length);
+        data = bigger;
     }
 }

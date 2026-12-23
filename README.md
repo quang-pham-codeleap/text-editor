@@ -1,6 +1,6 @@
 # Text editor
 
-DSA course project, catalog topic **Responsive Text Editor and Search Core**. A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation.
+A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation.
 
 ## Quick start
 
@@ -12,6 +12,7 @@ java -jar target/text-editor-0.1.0-SNAPSHOT.jar       # open the editor (empty d
 java -jar target/text-editor-0.1.0-SNAPSHOT.jar FILE  # open a file
 java -jar target/text-editor-0.1.0-SNAPSHOT.jar bench gen 100000 sample.txt   # a 100,000-character test file
 java -jar target/text-editor-0.1.0-SNAPSHOT.jar bench run                     # verify, then all experiments
+java -jar target/text-editor-0.1.0-SNAPSHOT.jar bench charts                  # draw charts from the results
 ./mvnw test                                           # tests only (about 30 s, mostly the replay test)
 ```
 
@@ -29,6 +30,9 @@ Cmd on macOS, Ctrl elsewhere.
 | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) | undo / redo |
 | Ctrl+F, Enter, Shift+Enter, Esc | open find, next match, previous match, back to the text |
 | Ctrl+O | open a file |
+| Ctrl+S | save; asks for a file name if there is none |
+
+Opening another file, closing the window or quitting asks first if there are unsaved changes.
 
 The dropdown at the top of the stats panel switches the buffer implementation; the same text is loaded into the other structure and the history stays valid.
 
@@ -41,22 +45,25 @@ src/main/java/texteditor/
 │   ├── Editor.java          the one entry point: buffer + cursor + selection + history + search + counters
 │   ├── WorkCounter.java     chars copied / visited, nodes visited, comparisons, matches moved
 │   ├── buffer/              TextBuffer, ArrayBuffer, GapBuffer, PieceTable, PieceTree,
+│   │                        ScannedBuffer (line scans and reader shared by the array and gap buffers),
 │   │                        TextStore + LineStarts (original and add buffers with their line-start arrays)
 │   ├── history/             Edit records, History (undo/redo stacks), CopyHistory (baseline)
 │   ├── search/              NaiveMatcher, KmpMatcher, SortedArrayMatchList, MatchTree, Search (incremental update)
-│   └── util/                AvlTree (balancing shared by PieceTree and MatchTree), ArrayStack
-├── ui/                      EditorWindow, EditorView (draws visible lines from the buffer), FindBar, StatsPanel
-└── bench/                   Bench (CLI), Experiments, EditScript (seeded edits), DocGen (test documents)
+│   └── util/                AvlTree (balancing shared by PieceTree and MatchTree), ArrayStack, IntList
+├── ui/                      EditorWindow, EditorView (draws visible lines from the buffer), EditorKeys (key → command),
+│                            FindBar, StatsPanel, FileCommands (open, save and their dialogs), TextFile (reading and writing)
+└── bench/                   Bench (CLI), Experiments, EditTarget (what edit-latency times), EditScript (seeded edits), DocGen (test documents),
+                             Charts (PNG files from the CSV files)
 src/test/java/texteditor/    one buffer suite for all four implementations, matcher and match-list tests,
-                             editor behaviour, the 10,000-edit replay, bench checks
+                             editor behaviour, the 10,000-edit replay, saving, bench checks
 ```
 
 The UI calls only `Editor`. The document never lives in a Swing text component; the find field holds only the query.
 
 ## Decisions
 
-- Text is Java `char`s; files are read as UTF-8 (bad bytes become U+FFFD, a byte order mark is dropped); `\r\n` becomes `\n` on load and on paste.
-- A new edit clears redo. A typing run is one undo step until the cursor moves or another command runs; replacing the selection is one undo step (and a typing run that starts by replacing the selection stays in that step).
+- Text is Java `char`s; files are read as UTF-8 (bad bytes become U+FFFD, a byte order mark is dropped); `\r\n` becomes `\n` on load and on paste, and saving writes `\r\n` again if the file used it. A file that is not valid UTF-8 is never overwritten without asking: Ctrl+S asks for a file name instead.
+- A new edit clears redo. A typing run is one undo step until a newline is typed, the cursor moves, the text is saved or another command runs; replacing the selection is one undo step (and a typing run that starts by replacing the selection stays in that step).
 - Search is case-sensitive literal text; every start counts, overlapping matches included; an empty query matches nothing.
 
 Implementation choices:
@@ -68,11 +75,12 @@ Implementation choices:
 
 ## Tests
 
-`./mvnw test` runs 112 tests:
+`./mvnw test` runs 127 tests:
 
 - `TextBufferTest`: one suite for all four buffers through the interface (edits at start, middle and end, line index, readers, bounds, 2,000 random edits against a `StringBuilder`, work counts).
 - `ReplayTest`: per buffer, 10,000 seeded mixed edits on a 100,000-character document, then undo everything (must equal the original) and redo everything (must equal the final text). After every edit, undo and redo, it checks the full text against the reference, checks both match lists (match tree + KMP inside the editor, sorted array + naive as a second listener) against a full search of the reference, and runs the AVL invariant checks of the piece tree and the match tree.
-- `EditorTest`: the catalog example (`alpha beta alpha`), history rules, find next/previous, cursor movement, buffer switching.
+- `EditorTest`: a basic search example (`alpha beta alpha`), history rules, find next/previous, cursor movement, buffer switching.
+- `TextFileTest`: line endings, byte order mark and malformed bytes when opening and saving.
 - `MatcherTest`, `MatchListTest`, `BenchTest`.
 
 ## Bench
@@ -87,9 +95,11 @@ Implementation choices:
 | `match-update.csv` | full re-search vs incremental update with the sorted array or the match tree, for 10 vs 10,000 matches |
 | `history.csv` | bytes after N edits: edit records vs a full copy per edit |
 
+`bench charts` draws three PNG charts from those files, next to them: `insert-time.png`, `long-session.png` and `worst-case-search.png`.
+
 `bench run --quick` uses smaller sizes. `bench verify --size N --edits N --seed N` runs only the check. The full run takes well under a minute.
 
-## Demo
+## Try it
 
 1. `bench gen 100000 sample.txt`, then open it (Ctrl+O, or pass it on the command line) and search for `alpha`.
 2. Ctrl+Home, type a few characters, Backspace, Ctrl+Z, Ctrl+Shift+Z, then Enter in the find field. The stats panel shows each step's work.
@@ -97,4 +107,4 @@ Implementation choices:
 
 ## Not done
 
-Out of scope: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor. The report and charts are still to write.
+Out of scope: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor.

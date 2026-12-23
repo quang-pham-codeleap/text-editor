@@ -3,6 +3,7 @@ package texteditor.core.search;
 import texteditor.core.EditListener;
 import texteditor.core.WorkCounter;
 import texteditor.core.buffer.TextBuffer;
+import texteditor.core.util.IntList;
 
 /**
  * The current query and its matches, kept correct while the text changes.
@@ -51,10 +52,11 @@ public final class Search implements EditListener {
 
     /** Throws the matches away and searches the whole buffer again. */
     public void rescanAll() {
-        matches.clear();
+        IntList found = new IntList(); // the matcher reports in order, so the list can be built in one go
         if (buffer != null) {
-            scan(0, buffer.length());
+            scan(0, buffer.length(), found::add);
         }
+        matches.setAll(found.toArray());
     }
 
     @Override
@@ -65,15 +67,15 @@ public final class Search implements EditListener {
         }
         matches.removeRange(position - m + 1, position + removed);
         matches.shiftFrom(position + removed, added - removed);
-        scan(position - m + 1, position + added + m - 1);
+        scan(position - m + 1, position + added + m - 1, matches::add);
     }
 
-    private void scan(int from, int to) {
+    private void scan(int from, int to, MatchSink sink) {
         int m = query.length;
         from = Math.max(0, from);
         to = Math.min(buffer.length(), to);
         if (m > 0 && to - from >= m) {
-            matcher.scan(buffer, from, to, query, matches::add, work);
+            matcher.scan(buffer, from, to, query, sink, work);
         }
     }
 

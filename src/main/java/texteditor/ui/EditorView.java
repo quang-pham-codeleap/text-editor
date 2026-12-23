@@ -8,16 +8,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.Toolkit;
-import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.StringSelection;
-import java.awt.datatransfer.UnsupportedFlavorException;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.io.IOException;
 import javax.swing.JComponent;
 import javax.swing.JViewport;
 import javax.swing.Scrollable;
@@ -45,11 +37,8 @@ final class EditorView extends JComponent implements Scrollable {
     private static final Color MATCH = new Color(0xFFF0A0);
     private static final Color CURRENT_MATCH = new Color(0xFFB454);
     private static final Color CARET = new Color(0x1F2328);
-    private static final int MENU = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-    private static final boolean MAC = MENU == InputEvent.META_DOWN_MASK;
 
     private final Editor editor;
-    private final EditorWindow window;
     private final int lineHeight;
     private final int charWidth;
     private final int ascent;
@@ -57,7 +46,6 @@ final class EditorView extends JComponent implements Scrollable {
 
     EditorView(Editor editor, EditorWindow window) {
         this.editor = editor;
-        this.window = window;
         setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         FontMetrics metrics = getFontMetrics(getFont());
         lineHeight = metrics.getHeight();
@@ -66,7 +54,7 @@ final class EditorView extends JComponent implements Scrollable {
         setOpaque(true);
         setFocusable(true);
         setFocusTraversalKeysEnabled(false); // Tab is text, not focus traversal
-        addKeyListener(new Keys());
+        addKeyListener(new EditorKeys(editor, window, this::pageLines));
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -180,22 +168,48 @@ final class EditorView extends JComponent implements Scrollable {
         g.setColor(BACKGROUND);
         g.fillRect(clip.x, clip.y, clip.width, clip.height);
 
+        VisibleLines visible = readLines(clip);
+        if (visible == null) {
+            return;
+        }
+        paintHighlights(g, visible);
+        paintCharacters(g, clip, visible);
+        paintCaret(g, visible);
+    }
+
+    /**
+     * The lines being painted. Array index i stands for document line first + i.
+     *
+     * @param first   document line of index 0
+     * @param starts  document position where each line starts
+     * @param texts   each line without its line break
+     * @param columns {@link #columns} of each line
+     */
+    private record VisibleLines(int first, int[] starts, String[] texts, int[][] columns) {
+
+        int count() {
+            return starts.length;
+        }
+
+        int end(int i) {
+            return starts[i] + texts[i].length();
+        }
+    }
+
+    /** Reads the lines inside the clip: one lineStart lookup, then one reader front to back. Null if there are none. */
+    private VisibleLines readLines(Rectangle clip) {
         TextBuffer buffer = editor.buffer();
         int first = Math.max(0, (clip.y - PAD) / lineHeight);
         int last = Math.min(buffer.lineCount() - 1, (clip.y + clip.height - PAD) / lineHeight);
         if (first > last) {
-            return;
+            return null;
         }
-
-        // Read the visible lines: one lineStart lookup, then one reader front to back.
         int count = last - first + 1;
-        int[] starts = new int[count];
-        String[] lines = new String[count];
-        int[][] columns = new int[count][];
+        VisibleLines visible = new VisibleLines(first, new int[count], new String[count], new int[count][]);
         CharReader reader = buffer.reader(buffer.lineStart(first));
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < count; i++) {
-            starts[i] = reader.position();
+            visible.starts[i] = reader.position();
             line.setLength(0);
             while (reader.hasNext()) {
                 char c = reader.next();
@@ -204,231 +218,84 @@ final class EditorView extends JComponent implements Scrollable {
                 }
                 line.append(c);
             }
-            lines[i] = line.toString();
-            columns[i] = columns(lines[i]);
+            visible.texts[i] = line.toString();
+            visible.columns[i] = columns(visible.texts[i]);
         }
-        int visibleEnd = starts[count - 1] + lines[count - 1].length();
+        return visible;
+    }
 
-        // Match highlights, then the selection on top (unless the selection is the current match).
+    /** Match highlights, then the selection on top (unless the selection is the current match). */
+    private void paintHighlights(Graphics2D g, VisibleLines visible) {
         Search search = editor.search();
         int m = search.queryLength();
         int current = m > 0 ? editor.currentMatch() - 1 : -1;
         if (m > 0) {
-            int k = search.count();
-            for (int i = search.indexAtOrAfter(Math.max(0, starts[0] - m + 1)); i < k; i++) {
-                int p = search.position(i);
-                if (p > visibleEnd) {
+            int visibleEnd = visible.end(visible.count() - 1);
+            int matches = search.count();
+            for (int i = search.indexAtOrAfter(Math.max(0, visible.starts[0] - m + 1)); i < matches; i++) {
+                int position = search.position(i);
+                if (position > visibleEnd) {
                     break;
                 }
-                fillSpan(g, first, starts, lines, columns, p, p + m, i == current ? CURRENT_MATCH : MATCH);
+                fillSpan(g, visible, position, position + m, i == current ? CURRENT_MATCH : MATCH);
             }
         }
         if (editor.hasSelection() && current < 0) {
-            fillSpan(g, first, starts, lines, columns, editor.selectionStart(), editor.selectionEnd(), SELECTION);
+            fillSpan(g, visible, editor.selectionStart(), editor.selectionEnd(), SELECTION);
         }
+    }
 
-        // Text, only the columns inside the clip.
+    /** Fills the background of the characters in [from, to) on the visible lines. */
+    private void fillSpan(Graphics2D g, VisibleLines visible, int from, int to, Color color) {
+        g.setColor(color);
+        for (int i = 0; i < visible.count(); i++) {
+            int lineStart = visible.starts[i];
+            int lineEnd = visible.end(i);
+            if (to <= lineStart || from > lineEnd) {
+                continue;
+            }
+            int[] columns = visible.columns[i];
+            int x1 = PAD + columns[Math.max(from, lineStart) - lineStart] * charWidth;
+            int x2 = PAD + columns[Math.min(to, lineEnd) - lineStart] * charWidth;
+            if (to > lineEnd) {
+                x2 += charWidth / 2; // the span includes the line break
+            }
+            if (x2 > x1) {
+                g.fillRect(x1, PAD + (visible.first + i) * lineHeight, x2 - x1, lineHeight);
+            }
+        }
+    }
+
+    /** Draws the text, only the columns inside the clip, and widens the scroll range for a longer line. */
+    private void paintCharacters(Graphics2D g, Rectangle clip, VisibleLines visible) {
         g.setColor(TEXT);
         g.setFont(getFont());
         int firstColumn = Math.max(0, (clip.x - PAD) / charWidth - 1);
         int lastColumn = (clip.x + clip.width - PAD) / charWidth + 2;
         int widest = widestColumns;
-        for (int i = 0; i < count; i++) {
-            String visual = expandTabs(lines[i], columns[i]);
-            widest = Math.max(widest, visual.length() + 2);
-            int to = Math.min(visual.length(), lastColumn);
+        for (int i = 0; i < visible.count(); i++) {
+            String expanded = expandTabs(visible.texts[i], visible.columns[i]);
+            widest = Math.max(widest, expanded.length() + 2);
+            int to = Math.min(expanded.length(), lastColumn);
             if (firstColumn < to) {
-                g.drawString(visual.substring(firstColumn, to), PAD + firstColumn * charWidth,
-                        PAD + (first + i) * lineHeight + ascent);
+                g.drawString(expanded.substring(firstColumn, to), PAD + firstColumn * charWidth,
+                        PAD + (visible.first + i) * lineHeight + ascent);
             }
         }
         if (widest > widestColumns) {
             widestColumns = widest;
             SwingUtilities.invokeLater(this::revalidate);
         }
+    }
 
-        // Caret.
+    private void paintCaret(Graphics2D g, VisibleLines visible) {
         int cursor = editor.cursor();
-        int caretLine = buffer.lineOf(cursor);
-        if (caretLine >= first && caretLine <= last) {
-            int i = caretLine - first;
-            int x = PAD + columns[i][cursor - starts[i]] * charWidth;
+        int line = editor.buffer().lineOf(cursor);
+        int i = line - visible.first;
+        if (i >= 0 && i < visible.count()) {
+            int x = PAD + visible.columns[i][cursor - visible.starts[i]] * charWidth;
             g.setColor(CARET);
-            g.fillRect(x - 1, PAD + caretLine * lineHeight, 2, lineHeight);
-        }
-    }
-
-    /** Fills the background of the characters in [from, to) on the visible lines. */
-    private void fillSpan(Graphics2D g, int first, int[] starts, String[] lines, int[][] columns,
-                          int from, int to, Color color) {
-        g.setColor(color);
-        for (int i = 0; i < starts.length; i++) {
-            int lineStart = starts[i];
-            int lineEnd = lineStart + lines[i].length();
-            if (to <= lineStart || from > lineEnd) {
-                continue;
-            }
-            int a = Math.max(from, lineStart) - lineStart;
-            int b = Math.min(to, lineEnd) - lineStart;
-            int x1 = PAD + columns[i][a] * charWidth;
-            int x2 = PAD + columns[i][b] * charWidth;
-            if (to > lineEnd) {
-                x2 += charWidth / 2; // the span includes the line break
-            }
-            if (x2 > x1) {
-                g.fillRect(x1, PAD + (first + i) * lineHeight, x2 - x1, lineHeight);
-            }
-        }
-    }
-
-    // ---- keyboard
-
-    private final class Keys extends KeyAdapter {
-
-        @Override
-        public void keyPressed(KeyEvent e) {
-            boolean shift = e.isShiftDown();
-            boolean menu = (e.getModifiersEx() & MENU) != 0;
-            boolean textChanged = false;
-            switch (e.getKeyCode()) {
-                case KeyEvent.VK_LEFT -> {
-                    if (menu && MAC) {
-                        editor.moveLineStart(shift);
-                    } else {
-                        editor.moveLeft(shift);
-                    }
-                }
-                case KeyEvent.VK_RIGHT -> {
-                    if (menu && MAC) {
-                        editor.moveLineEnd(shift);
-                    } else {
-                        editor.moveRight(shift);
-                    }
-                }
-                case KeyEvent.VK_UP -> {
-                    if (menu && MAC) {
-                        editor.moveDocumentStart(shift);
-                    } else {
-                        editor.moveLines(-1, shift);
-                    }
-                }
-                case KeyEvent.VK_DOWN -> {
-                    if (menu && MAC) {
-                        editor.moveDocumentEnd(shift);
-                    } else {
-                        editor.moveLines(1, shift);
-                    }
-                }
-                case KeyEvent.VK_HOME -> {
-                    if (menu) {
-                        editor.moveDocumentStart(shift);
-                    } else {
-                        editor.moveLineStart(shift);
-                    }
-                }
-                case KeyEvent.VK_END -> {
-                    if (menu) {
-                        editor.moveDocumentEnd(shift);
-                    } else {
-                        editor.moveLineEnd(shift);
-                    }
-                }
-                case KeyEvent.VK_PAGE_UP -> editor.moveLines(-pageLines(), shift);
-                case KeyEvent.VK_PAGE_DOWN -> editor.moveLines(pageLines(), shift);
-                case KeyEvent.VK_BACK_SPACE -> {
-                    editor.backspace();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_DELETE -> {
-                    editor.deleteForward();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_Z -> {
-                    if (!menu) {
-                        return;
-                    }
-                    if (shift) {
-                        editor.redo();
-                    } else {
-                        editor.undo();
-                    }
-                    textChanged = true;
-                }
-                case KeyEvent.VK_Y -> {
-                    if (!menu) {
-                        return;
-                    }
-                    editor.redo();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_V -> {
-                    if (!menu) {
-                        return;
-                    }
-                    paste();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_X -> {
-                    if (!menu) {
-                        return;
-                    }
-                    copy();
-                    editor.deleteSelection();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_C -> {
-                    if (!menu) {
-                        return;
-                    }
-                    copy();
-                }
-                case KeyEvent.VK_A -> {
-                    if (!menu) {
-                        return;
-                    }
-                    editor.selectAll();
-                }
-                default -> {
-                    return; // not ours: typed characters arrive in keyTyped, Ctrl+F/O go to the window
-                }
-            }
-            e.consume();
-            window.commandDone(textChanged);
-        }
-
-        @Override
-        public void keyTyped(KeyEvent e) {
-            if (e.isControlDown() || e.isMetaDown()) {
-                return;
-            }
-            char c = e.getKeyChar();
-            if (c == '\r') {
-                c = '\n';
-            }
-            if (c == KeyEvent.CHAR_UNDEFINED || c == 127 || (c < ' ' && c != '\n' && c != '\t')) {
-                return; // Backspace, Delete, Escape and other control characters
-            }
-            e.consume();
-            editor.type(c);
-            window.commandDone(true);
-        }
-    }
-
-    private void paste() {
-        try {
-            Object data = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            if (data instanceof String text) {
-                editor.insert(text);
-            }
-        } catch (UnsupportedFlavorException | IOException | IllegalStateException ignored) {
-            // clipboard empty, busy or not text: nothing to paste
-        }
-    }
-
-    private void copy() {
-        if (editor.hasSelection()) {
-            StringSelection selection = new StringSelection(editor.selectedText());
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, selection);
+            g.fillRect(x - 1, PAD + line * lineHeight, 2, lineHeight);
         }
     }
 

@@ -20,6 +20,7 @@ import texteditor.core.util.AvlTree;
  * <ul>
  *   <li>get, indexAtOrAfter: O(log k)</li>
  *   <li>add, shiftFrom: O(log k)</li>
+ *   <li>setAll: O(k), built balanced from the sorted positions, without rotations</li>
  *   <li>removeRange: O((r + 1) log k) to remove r matches</li>
  * </ul>
  */
@@ -42,41 +43,6 @@ public final class MatchTree extends AvlTree<MatchTree.Node> implements MatchLis
 
     public MatchTree(WorkCounter work) {
         this.work = work;
-    }
-
-    private static int size(Node n) {
-        return n == null ? 0 : n.size;
-    }
-
-    private static int sum(Node n) {
-        return n == null ? 0 : n.totalDistance;
-    }
-
-    @Override
-    protected void pull(Node n) {
-        n.size = size(n.left) + 1 + size(n.right);
-        n.totalDistance = sum(n.left) + n.distance + sum(n.right);
-    }
-
-    @Override
-    protected void checkNode(Node n) {
-        if (n.size != size(n.left) + 1 + size(n.right)) {
-            throw new IllegalStateException("wrong subtree size");
-        }
-        if (n.totalDistance != sum(n.left) + n.distance + sum(n.right)) {
-            throw new IllegalStateException("wrong subtree distance sum");
-        }
-    }
-
-    @Override
-    public void checkInvariants() {
-        checkTree();
-        int[] positions = toArray();
-        for (int i = 0; i < positions.length; i++) {
-            if (positions[i] < 0 || (i > 0 && positions[i] <= positions[i - 1])) {
-                throw new IllegalStateException("distances do not give increasing positions at match " + i);
-            }
-        }
     }
 
     @Override
@@ -170,8 +136,22 @@ public final class MatchTree extends AvlTree<MatchTree.Node> implements MatchLis
     }
 
     @Override
-    public void clear() {
-        root = null;
+    public void setAll(int[] sorted) {
+        root = build(sorted, 0, sorted.length);
+    }
+
+    /** A balanced tree of sorted[from, to): the middle match is the root, each half a subtree. */
+    private Node build(int[] sorted, int from, int to) {
+        if (from == to) {
+            return null;
+        }
+        work.node();
+        int middle = (from + to) >>> 1;
+        Node n = new Node(middle == 0 ? sorted[0] : sorted[middle] - sorted[middle - 1]);
+        n.left = build(sorted, from, middle);
+        n.right = build(sorted, middle + 1, to);
+        update(n);
+        return n;
     }
 
     @Override
@@ -179,6 +159,33 @@ public final class MatchTree extends AvlTree<MatchTree.Node> implements MatchLis
         int[] out = new int[size()];
         collect(root, 0, out, 0);
         return out;
+    }
+
+    @Override
+    public void checkInvariants() {
+        checkTree();
+        int[] positions = toArray();
+        for (int i = 0; i < positions.length; i++) {
+            if (positions[i] < 0 || (i > 0 && positions[i] <= positions[i - 1])) {
+                throw new IllegalStateException("distances do not give increasing positions at match " + i);
+            }
+        }
+    }
+
+    @Override
+    protected void pull(Node n) {
+        n.size = size(n.left) + 1 + size(n.right);
+        n.totalDistance = sum(n.left) + n.distance + sum(n.right);
+    }
+
+    @Override
+    protected void checkNode(Node n) {
+        if (n.size != size(n.left) + 1 + size(n.right)) {
+            throw new IllegalStateException("wrong subtree size");
+        }
+        if (n.totalDistance != sum(n.left) + n.distance + sum(n.right)) {
+            throw new IllegalStateException("wrong subtree distance sum");
+        }
     }
 
     /** In-order walk; {@code base} is the position before this subtree. Returns the next free index. */
@@ -232,5 +239,13 @@ public final class MatchTree extends AvlTree<MatchTree.Node> implements MatchLis
         }
         pull(n);
         return n;
+    }
+
+    private static int size(Node n) {
+        return n == null ? 0 : n.size;
+    }
+
+    private static int sum(Node n) {
+        return n == null ? 0 : n.totalDistance;
     }
 }

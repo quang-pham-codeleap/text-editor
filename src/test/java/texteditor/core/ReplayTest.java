@@ -9,9 +9,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import texteditor.bench.DocGen;
 import texteditor.bench.EditScript;
 import texteditor.core.buffer.BufferKind;
-import texteditor.core.buffer.PieceTree;
 import texteditor.core.buffer.TextBuffer;
-import texteditor.core.search.MatchTree;
 import texteditor.core.search.NaiveMatcher;
 import texteditor.core.search.Search;
 import texteditor.core.search.SortedArrayMatchList;
@@ -86,10 +84,8 @@ class ReplayTest {
         assertArrayEquals(expected, editor.search().matches().toArray(), "match tree after " + step);
         assertArrayEquals(expected, shadow.matches().toArray(), "sorted array after " + step);
 
-        ((MatchTree) editor.search().matches()).checkInvariants();
-        if (buffer instanceof PieceTree tree) {
-            tree.checkInvariants();
-        }
+        editor.search().matches().checkInvariants();
+        buffer.checkInvariants();
     }
 
     /** Every start position of {@code query} in the reference text, overlapping ones included. */

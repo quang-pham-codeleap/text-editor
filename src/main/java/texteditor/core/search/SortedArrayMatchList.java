@@ -99,8 +99,10 @@ public final class SortedArrayMatchList implements MatchList {
     }
 
     @Override
-    public void clear() {
-        size = 0;
+    public void setAll(int[] sorted) {
+        positions = new int[Math.max(16, sorted.length)];
+        System.arraycopy(sorted, 0, positions, 0, sorted.length);
+        size = sorted.length;
     }
 
     @Override

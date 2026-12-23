@@ -29,7 +29,8 @@ public interface MatchList {
      */
     void shiftFrom(int position, int delta);
 
-    void clear();
+    /** Replaces the whole list with {@code sorted}, which is in increasing order without duplicates. O(k). */
+    void setAll(int[] sorted);
 
     /** All positions in order. O(k). */
     int[] toArray();

@@ -23,8 +23,8 @@ final class Samples {
         moved = new long[capacity];
     }
 
-    void add(long time, Work work) {
-        nanos[size] = time;
+    void add(Work work) {
+        nanos[size] = work.nanos();
         copied[size] = work.charsCopied();
         visited[size] = work.charsVisited();
         nodes[size] = work.nodesVisited();
