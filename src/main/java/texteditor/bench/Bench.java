@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ public final class Bench {
         switch (command) {
             case "run" -> System.exit(run(options) ? 0 : 1);
             case "verify" -> System.exit(verify(options.size, options.edits, options.seed, System.out) ? 0 : 1);
+            case "charts" -> System.exit(charts(options) ? 0 : 1);
             case "gen" -> gen(options);
             case "help" -> usage(System.out);
             default -> {
@@ -52,6 +54,8 @@ public final class Bench {
                   run      verify, then run all experiments and write CSV files (default)
                            --quick        smaller sizes, about a tenth of the time
                            --out DIR      where the CSV files go (default bench-results)
+                  charts   draw PNG charts from the CSV files of an earlier run
+                           --out DIR      where the CSV files are and the charts go (default bench-results)
                   verify   replay the same seeded edits on all four buffers and compare the results
                            --size N       document length (default 100000)
                            --edits N      number of edits (default 10000)
@@ -110,6 +114,18 @@ public final class Bench {
         System.out.println();
         System.out.println("CSV files written to " + options.out.toAbsolutePath());
         return true;
+    }
+
+    private static boolean charts(Options options) throws IOException {
+        try {
+            for (Path chart : Charts.drawAll(options.out)) {
+                System.out.println("wrote " + chart);
+            }
+            return true;
+        } catch (NoSuchFileException e) {
+            System.err.println("missing " + e.getFile() + "; run \"bench run\" first");
+            return false;
+        }
     }
 
     private static void gen(Options options) throws IOException {
