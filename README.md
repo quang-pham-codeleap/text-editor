@@ -73,16 +73,6 @@ Implementation choices:
 - **Work counted.** "Chars visited" are characters read; "comparisons" are the matchers' character comparisons; "nodes visited" are pieces, tree nodes or binary-search probes; "matches moved" are match positions moved or rewritten in the sorted array. Binary searches in the line-start arrays are not counted. Reading the removed text for the undo record counts as part of the edit.
 - **Memory** is estimated: arrays at 2 bytes per char slot, 4 per int, plus a fixed size per piece, node or history record.
 
-## Tests
-
-`./mvnw test` runs 127 tests:
-
-- `TextBufferTest`: one suite for all four buffers through the interface (edits at start, middle and end, line index, readers, bounds, 2,000 random edits against a `StringBuilder`, work counts).
-- `ReplayTest`: per buffer, 10,000 seeded mixed edits on a 100,000-character document, then undo everything (must equal the original) and redo everything (must equal the final text). After every edit, undo and redo, it checks the full text against the reference, checks both match lists (match tree + KMP inside the editor, sorted array + naive as a second listener) against a full search of the reference, and runs the AVL invariant checks of the piece tree and the match tree.
-- `EditorTest`: a basic search example (`alpha beta alpha`), history rules, find next/previous, cursor movement, buffer switching.
-- `TextFileTest`: line endings, byte order mark and malformed bytes when opening and saving.
-- `MatcherTest`, `MatchListTest`, `BenchTest`.
-
 ## Bench
 
 `bench run` first runs `verify` (the same seeded replay on all four buffers; if their final texts differ it prints the first differing position and stops), warms up the JVM, then runs five experiments. Each prints a table and writes a CSV to `bench-results/` with the median and the 95th percentile:
