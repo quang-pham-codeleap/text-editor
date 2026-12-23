@@ -19,7 +19,15 @@ public interface TextBuffer {
     char charAt(int position);
 
     /** The characters in [start, end). */
-    String substring(int start, int end);
+    default String substring(int start, int end) {
+        Checks.range(start, end, length());
+        char[] out = new char[end - start];
+        CharReader reader = reader(start);
+        for (int i = 0; i < out.length; i++) {
+            out[i] = reader.next();
+        }
+        return new String(out);
+    }
 
     int length();
 
@@ -39,6 +47,9 @@ public interface TextBuffer {
 
     /** Estimated bytes the buffer holds on to, slack and bookkeeping included. */
     long memoryBytes();
+
+    /** Checks the internal structure; throws IllegalStateException if it is broken. For tests. */
+    void checkInvariants();
 
     /** The whole document. */
     default String text() {

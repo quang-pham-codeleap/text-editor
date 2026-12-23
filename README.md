@@ -41,12 +41,13 @@ src/main/java/texteditor/
 │   ├── Editor.java          the one entry point: buffer + cursor + selection + history + search + counters
 │   ├── WorkCounter.java     chars copied / visited, nodes visited, comparisons, matches moved
 │   ├── buffer/              TextBuffer, ArrayBuffer, GapBuffer, PieceTable, PieceTree,
+│   │                        ScannedBuffer (line scans and reader shared by the array and gap buffers),
 │   │                        TextStore + LineStarts (original and add buffers with their line-start arrays)
 │   ├── history/             Edit records, History (undo/redo stacks), CopyHistory (baseline)
 │   ├── search/              NaiveMatcher, KmpMatcher, SortedArrayMatchList, MatchTree, Search (incremental update)
 │   └── util/                AvlTree (balancing shared by PieceTree and MatchTree), ArrayStack
 ├── ui/                      EditorWindow, EditorView (draws visible lines from the buffer), FindBar, StatsPanel
-└── bench/                   Bench (CLI), Experiments, EditScript (seeded edits), DocGen (test documents)
+└── bench/                   Bench (CLI), Experiments, EditTarget (what edit-latency times), EditScript (seeded edits), DocGen (test documents)
 src/test/java/texteditor/    one buffer suite for all four implementations, matcher and match-list tests,
                              editor behaviour, the 10,000-edit replay, bench checks
 ```

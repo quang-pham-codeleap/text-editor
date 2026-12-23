@@ -50,58 +50,6 @@ public final class PieceTable implements TextBuffer {
         }
     }
 
-    private Piece newPiece(boolean inAdd, int start, int length) {
-        Piece p = new Piece();
-        p.inAdd = inAdd;
-        p.start = start;
-        p.length = length;
-        p.newlines = store.newlines(inAdd, start, start + length);
-        return p;
-    }
-
-    private void linkAfter(Piece before, Piece p) {
-        p.prev = before;
-        p.next = before.next;
-        before.next.prev = p;
-        before.next = p;
-        pieces++;
-    }
-
-    private void unlink(Piece p) {
-        p.prev.next = p.next;
-        p.next.prev = p.prev;
-        pieces--;
-    }
-
-    /** Cuts {@code p} after {@code offset} characters and returns the new right part, linked after p. */
-    private Piece split(Piece p, int offset) {
-        Piece right = newPiece(p.inAdd, p.start + offset, p.length - offset);
-        p.length = offset;
-        p.newlines -= right.newlines;
-        linkAfter(p, right);
-        return right;
-    }
-
-    /**
-     * Walks to the piece holding {@code position} (its start ≤ position < its
-     * end) and sets {@link #foundStart}. Returns the tail sentinel when
-     * position == length. O(p).
-     */
-    private Piece pieceAt(int position) {
-        Piece p = head.next;
-        int start = 0;
-        while (p != tail) {
-            work.node();
-            if (position < start + p.length) {
-                break;
-            }
-            start += p.length;
-            p = p.next;
-        }
-        foundStart = start;
-        return p;
-    }
-
     @Override
     public void insert(int position, CharSequence text) {
         Checks.position(position, length);
@@ -169,17 +117,6 @@ public final class PieceTable implements TextBuffer {
         Piece p = pieceAt(position);
         work.visited(1);
         return store.charAt(p.inAdd, p.start + position - foundStart);
-    }
-
-    @Override
-    public String substring(int start, int end) {
-        Checks.range(start, end, length);
-        char[] out = new char[end - start];
-        CharReader reader = reader(start);
-        for (int i = 0; i < out.length; i++) {
-            out[i] = reader.next();
-        }
-        return new String(out);
     }
 
     @Override
@@ -275,7 +212,8 @@ public final class PieceTable implements TextBuffer {
         return store.memoryBytes() + (long) pieces * PIECE_BYTES;
     }
 
-    /** Checks links, piece lengths and the stored newline counts. O(p log n). For tests. */
+    /** Checks links, piece lengths and the stored newline counts. O(p log n). */
+    @Override
     public void checkInvariants() {
         int count = 0;
         int totalLength = 0;
@@ -297,5 +235,57 @@ public final class PieceTable implements TextBuffer {
         if (count != pieces || totalLength != length || totalNewlines != newlines) {
             throw new IllegalStateException("totals out of sync with the pieces");
         }
+    }
+
+    /**
+     * Walks to the piece holding {@code position} (its start ≤ position < its
+     * end) and sets {@link #foundStart}. Returns the tail sentinel when
+     * position == length. O(p).
+     */
+    private Piece pieceAt(int position) {
+        Piece p = head.next;
+        int start = 0;
+        while (p != tail) {
+            work.node();
+            if (position < start + p.length) {
+                break;
+            }
+            start += p.length;
+            p = p.next;
+        }
+        foundStart = start;
+        return p;
+    }
+
+    /** Cuts {@code p} after {@code offset} characters and returns the new right part, linked after p. */
+    private Piece split(Piece p, int offset) {
+        Piece right = newPiece(p.inAdd, p.start + offset, p.length - offset);
+        p.length = offset;
+        p.newlines -= right.newlines;
+        linkAfter(p, right);
+        return right;
+    }
+
+    private Piece newPiece(boolean inAdd, int start, int length) {
+        Piece p = new Piece();
+        p.inAdd = inAdd;
+        p.start = start;
+        p.length = length;
+        p.newlines = store.newlines(inAdd, start, start + length);
+        return p;
+    }
+
+    private void linkAfter(Piece before, Piece p) {
+        p.prev = before;
+        p.next = before.next;
+        before.next.prev = p;
+        before.next = p;
+        pieces++;
+    }
+
+    private void unlink(Piece p) {
+        p.prev.next = p.next;
+        p.next.prev = p.prev;
+        pieces--;
     }
 }

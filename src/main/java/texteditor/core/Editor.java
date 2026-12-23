@@ -46,10 +46,7 @@ public final class Editor {
     public void load(String text) {
         buffer = kind.create(normalize(text), work);
         history.clear();
-        cursor = 0;
-        anchor = 0;
-        goalColumn = -1;
-        typingRun = false;
+        moveCaret(0);
         lastEdit = null;
         resetSearch();
     }
@@ -178,8 +175,7 @@ public final class Editor {
      * time and work of each part. Returns the removed text.
      */
     private String change(String operation, int position, int removeCount, String text) {
-        work.reset();
-        long start = System.nanoTime();
+        work.start();
         String removed = removeCount > 0 ? buffer.substring(position, position + removeCount) : "";
         if (removeCount > 0) {
             buffer.delete(position, removeCount);
@@ -187,15 +183,13 @@ public final class Editor {
         if (!text.isEmpty()) {
             buffer.insert(position, text);
         }
-        long nanos = System.nanoTime() - start;
-        lastEdit = new EditStats(operation, position, removeCount, text.length(), work.snapshot(nanos), buffer.pieceCount());
+        lastEdit = new EditStats(operation, position, removeCount, text.length(), work.stop(), buffer.pieceCount());
 
-        work.reset();
-        start = System.nanoTime();
+        work.start();
         search.replaced(position, removeCount, text.length());
-        nanos = System.nanoTime() - start;
+        Work searchWork = work.stop();
         if (search.queryLength() > 0) {
-            lastSearch = new SearchStats("update", search.count(), work.snapshot(nanos));
+            lastSearch = new SearchStats("update", search.count(), searchWork);
         }
         for (EditListener listener : listeners) {
             listener.replaced(position, removeCount, text.length());
@@ -205,21 +199,25 @@ public final class Editor {
 
     // ---- cursor and selection
 
-    private void moveCaret(int position) {
-        cursor = position;
-        anchor = position;
+    /**
+     * Every cursor or selection change ends here, except a character added to
+     * a typing run: it also forgets the goal column and ends the typing run.
+     */
+    private void select(int newAnchor, int newCursor) {
+        anchor = newAnchor;
+        cursor = newCursor;
         goalColumn = -1;
         typingRun = false;
     }
 
+    private void moveCaret(int position) {
+        select(position, position);
+    }
+
     /** Puts the cursor at {@code position}; with {@code extend} the selection grows from its anchor. */
     public void moveTo(int position, boolean extend) {
-        cursor = Math.max(0, Math.min(buffer.length(), position));
-        if (!extend) {
-            anchor = cursor;
-        }
-        goalColumn = -1;
-        typingRun = false;
+        int target = Math.max(0, Math.min(buffer.length(), position));
+        select(extend ? anchor : target, target);
     }
 
     public void moveLeft(boolean extend) {
@@ -266,10 +264,7 @@ public final class Editor {
     }
 
     public void selectAll() {
-        anchor = 0;
-        cursor = buffer.length();
-        goalColumn = -1;
-        typingRun = false;
+        select(0, buffer.length());
     }
 
     public String selectedText() {
@@ -280,19 +275,17 @@ public final class Editor {
 
     /** Sets the query and searches the whole document. */
     public void setQuery(String query) {
-        work.reset();
-        long start = System.nanoTime();
+        work.start();
         search.setQuery(query);
-        long nanos = System.nanoTime() - start;
-        lastSearch = new SearchStats("search", search.count(), work.snapshot(nanos));
+        Work searchWork = work.stop();
+        lastSearch = new SearchStats("search", search.count(), searchWork);
     }
 
     private void resetSearch() {
-        work.reset();
-        long start = System.nanoTime();
+        work.start();
         search.reset(buffer);
-        long nanos = System.nanoTime() - start;
-        lastSearch = search.queryLength() > 0 ? new SearchStats("search", search.count(), work.snapshot(nanos)) : null;
+        Work searchWork = work.stop();
+        lastSearch = search.queryLength() > 0 ? new SearchStats("search", search.count(), searchWork) : null;
         for (EditListener listener : listeners) {
             listener.reset(buffer);
         }
@@ -323,10 +316,7 @@ public final class Editor {
 
     private void selectMatch(int index) {
         int position = search.position(index);
-        anchor = position;
-        cursor = position + search.queryLength();
-        goalColumn = -1;
-        typingRun = false;
+        select(position, position + search.queryLength());
     }
 
     /** The "i" of "match i of k": 1-based index of the match that is selected, or 0 if none is. */

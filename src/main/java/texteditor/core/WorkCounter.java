@@ -2,8 +2,8 @@ package texteditor.core;
 
 /**
  * Counts the work one operation does. The buffer, the matchers and the match
- * lists all add to the same counter; the {@link Editor} resets it before each
- * step and keeps a {@link Work} snapshot afterwards.
+ * lists all add to the same counter. To measure a step, call {@link #start()},
+ * run it, and call {@link #stop()} for its {@link Work}.
  */
 public final class WorkCounter {
 
@@ -12,6 +12,7 @@ public final class WorkCounter {
     private long nodesVisited;
     private long comparisons;
     private long matchesMoved;
+    private long startNanos;
 
     /** Characters written or moved inside an array (shifting, growing, appending). */
     public void copied(long chars) {
@@ -36,6 +37,17 @@ public final class WorkCounter {
     /** Match positions moved or rewritten in a match list. */
     public void moved(long matches) {
         matchesMoved += matches;
+    }
+
+    /** Starts measuring a step: resets the counts, then starts the clock. */
+    public void start() {
+        reset();
+        startNanos = System.nanoTime();
+    }
+
+    /** Stops the clock and returns the time and counts since {@link #start()}. */
+    public Work stop() {
+        return snapshot(System.nanoTime() - startNanos);
     }
 
     public void reset() {

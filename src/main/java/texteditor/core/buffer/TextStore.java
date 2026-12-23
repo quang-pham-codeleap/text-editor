@@ -42,10 +42,6 @@ final class TextStore {
         return start;
     }
 
-    int addedLength() {
-        return addedLength;
-    }
-
     char charAt(boolean inAdd, int index) {
         return inAdd ? added[index] : original[index];
     }

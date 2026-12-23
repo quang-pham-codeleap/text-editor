@@ -33,12 +33,7 @@ class TextBufferTest {
         for (int p = 0; p <= expected.length(); p++) {
             assertEquals(lineOf(starts, p), buffer.lineOf(p), "line of position " + p);
         }
-        if (buffer instanceof PieceTree tree) {
-            tree.checkInvariants();
-        }
-        if (buffer instanceof PieceTable table) {
-            table.checkInvariants();
-        }
+        buffer.checkInvariants();
     }
 
     private static List<Integer> lineStarts(String text) {

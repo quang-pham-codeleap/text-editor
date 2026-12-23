@@ -54,46 +54,6 @@ public final class PieceTree extends AvlTree<PieceTree.Node> implements TextBuff
         }
     }
 
-    private static int len(Node n) {
-        return n == null ? 0 : n.totalLength;
-    }
-
-    private static int nl(Node n) {
-        return n == null ? 0 : n.totalNewlines;
-    }
-
-    @Override
-    protected void pull(Node n) {
-        n.totalLength = len(n.left) + n.length + len(n.right);
-        n.totalNewlines = nl(n.left) + n.newlines + nl(n.right);
-    }
-
-    @Override
-    protected void checkNode(Node n) {
-        if (n.length <= 0) {
-            throw new IllegalStateException("empty piece");
-        }
-        if (n.newlines != store.newlines(n.inAdd, n.start, n.start + n.length)) {
-            throw new IllegalStateException("wrong newline count in a piece");
-        }
-        if (n.totalLength != len(n.left) + n.length + len(n.right)) {
-            throw new IllegalStateException("wrong subtree length");
-        }
-        if (n.totalNewlines != nl(n.left) + n.newlines + nl(n.right)) {
-            throw new IllegalStateException("wrong subtree newline count");
-        }
-    }
-
-    /** Checks balance, heights, subtree sums and the piece count. O(p log n). For tests. */
-    public void checkInvariants() {
-        int nodes = checkTree();
-        if (nodes != pieces) {
-            throw new IllegalStateException("piece count " + pieces + " but the tree has " + nodes + " nodes");
-        }
-    }
-
-    // ---- editing
-
     @Override
     public void insert(int position, CharSequence text) {
         Checks.position(position, length());
@@ -129,6 +89,126 @@ public final class PieceTree extends AvlTree<PieceTree.Node> implements TextBuff
             root = removeAt(root, position);
             remaining -= removedLength;
             pieces--;
+        }
+    }
+
+    @Override
+    public char charAt(int position) {
+        Checks.index(position, length());
+        Node n = find(position);
+        work.visited(1);
+        return store.charAt(n.inAdd, n.start + foundOffset);
+    }
+
+    @Override
+    public int length() {
+        return len(root);
+    }
+
+    @Override
+    public int lineCount() {
+        return nl(root) + 1;
+    }
+
+    /**
+     * Descends to the piece holding the line-th newline, skipping whole
+     * subtrees by their newline counts, then finds the newline inside the
+     * piece with a binary search in the line-start array.
+     */
+    @Override
+    public int lineStart(int line) {
+        Checks.line(line, lineCount());
+        if (line == 0) {
+            return 0;
+        }
+        Node n = root;
+        int base = 0;
+        int k = line;
+        while (n != null) {
+            work.node();
+            int leftNewlines = nl(n.left);
+            if (k <= leftNewlines) {
+                n = n.left;
+            } else if (k <= leftNewlines + n.newlines) {
+                int inPiece = store.lineStartAfter(n.inAdd, n.start, k - leftNewlines) - n.start;
+                return base + len(n.left) + inPiece;
+            } else {
+                k -= leftNewlines + n.newlines;
+                base += len(n.left) + n.length;
+                n = n.right;
+            }
+        }
+        throw new IllegalStateException("line count out of sync with the tree");
+    }
+
+    @Override
+    public int lineOf(int position) {
+        Checks.position(position, length());
+        Node n = root;
+        int line = 0;
+        while (n != null) {
+            work.node();
+            int leftLength = len(n.left);
+            if (position < leftLength) {
+                n = n.left;
+            } else {
+                line += nl(n.left);
+                int offset = position - leftLength;
+                if (offset < n.length) {
+                    return line + store.newlines(n.inAdd, n.start, n.start + offset);
+                }
+                line += n.newlines;
+                position = offset - n.length;
+                n = n.right;
+            }
+        }
+        return line;
+    }
+
+    @Override
+    public CharReader reader(int position) {
+        Checks.position(position, length());
+        return new TreeReader(position);
+    }
+
+    @Override
+    public int pieceCount() {
+        return pieces;
+    }
+
+    @Override
+    public long memoryBytes() {
+        return store.memoryBytes() + (long) pieces * NODE_BYTES;
+    }
+
+    /** Checks balance, heights, subtree sums and the piece count. O(p log n). */
+    @Override
+    public void checkInvariants() {
+        int nodes = checkTree();
+        if (nodes != pieces) {
+            throw new IllegalStateException("piece count " + pieces + " but the tree has " + nodes + " nodes");
+        }
+    }
+
+    @Override
+    protected void pull(Node n) {
+        n.totalLength = len(n.left) + n.length + len(n.right);
+        n.totalNewlines = nl(n.left) + n.newlines + nl(n.right);
+    }
+
+    @Override
+    protected void checkNode(Node n) {
+        if (n.length <= 0) {
+            throw new IllegalStateException("empty piece");
+        }
+        if (n.newlines != store.newlines(n.inAdd, n.start, n.start + n.length)) {
+            throw new IllegalStateException("wrong newline count in a piece");
+        }
+        if (n.totalLength != len(n.left) + n.length + len(n.right)) {
+            throw new IllegalStateException("wrong subtree length");
+        }
+        if (n.totalNewlines != nl(n.left) + n.newlines + nl(n.right)) {
+            throw new IllegalStateException("wrong subtree newline count");
         }
     }
 
@@ -236,96 +316,12 @@ public final class PieceTree extends AvlTree<PieceTree.Node> implements TextBuff
         return rebalance(n);
     }
 
-    // ---- reading
-
-    @Override
-    public char charAt(int position) {
-        Checks.index(position, length());
-        Node n = find(position);
-        work.visited(1);
-        return store.charAt(n.inAdd, n.start + foundOffset);
+    private static int len(Node n) {
+        return n == null ? 0 : n.totalLength;
     }
 
-    @Override
-    public String substring(int start, int end) {
-        Checks.range(start, end, length());
-        char[] out = new char[end - start];
-        CharReader reader = reader(start);
-        for (int i = 0; i < out.length; i++) {
-            out[i] = reader.next();
-        }
-        return new String(out);
-    }
-
-    @Override
-    public int length() {
-        return len(root);
-    }
-
-    @Override
-    public int lineCount() {
-        return nl(root) + 1;
-    }
-
-    /**
-     * Descends to the piece holding the line-th newline, skipping whole
-     * subtrees by their newline counts, then finds the newline inside the
-     * piece with a binary search in the line-start array.
-     */
-    @Override
-    public int lineStart(int line) {
-        Checks.line(line, lineCount());
-        if (line == 0) {
-            return 0;
-        }
-        Node n = root;
-        int base = 0;
-        int k = line;
-        while (n != null) {
-            work.node();
-            int leftNewlines = nl(n.left);
-            if (k <= leftNewlines) {
-                n = n.left;
-            } else if (k <= leftNewlines + n.newlines) {
-                int inPiece = store.lineStartAfter(n.inAdd, n.start, k - leftNewlines) - n.start;
-                return base + len(n.left) + inPiece;
-            } else {
-                k -= leftNewlines + n.newlines;
-                base += len(n.left) + n.length;
-                n = n.right;
-            }
-        }
-        throw new IllegalStateException("line count out of sync with the tree");
-    }
-
-    @Override
-    public int lineOf(int position) {
-        Checks.position(position, length());
-        Node n = root;
-        int line = 0;
-        while (n != null) {
-            work.node();
-            int leftLength = len(n.left);
-            if (position < leftLength) {
-                n = n.left;
-            } else {
-                line += nl(n.left);
-                int offset = position - leftLength;
-                if (offset < n.length) {
-                    return line + store.newlines(n.inAdd, n.start, n.start + offset);
-                }
-                line += n.newlines;
-                position = offset - n.length;
-                n = n.right;
-            }
-        }
-        return line;
-    }
-
-    @Override
-    public CharReader reader(int position) {
-        Checks.position(position, length());
-        return new TreeReader(position);
+    private static int nl(Node n) {
+        return n == null ? 0 : n.totalNewlines;
     }
 
     /**
@@ -394,15 +390,5 @@ public final class PieceTree extends AvlTree<PieceTree.Node> implements TextBuff
         public int position() {
             return next;
         }
-    }
-
-    @Override
-    public int pieceCount() {
-        return pieces;
-    }
-
-    @Override
-    public long memoryBytes() {
-        return store.memoryBytes() + (long) pieces * NODE_BYTES;
     }
 }

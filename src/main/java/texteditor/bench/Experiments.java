@@ -6,8 +6,6 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Random;
-import javax.swing.text.BadLocationException;
-import javax.swing.text.GapContent;
 import texteditor.core.Editor;
 import texteditor.core.WorkCounter;
 import texteditor.core.buffer.BufferKind;
@@ -83,6 +81,10 @@ final class Experiments {
         return String.format(Locale.ROOT, "%.2f", nanos / 1e3);
     }
 
+    private static String grouped(long n) {
+        return String.format(Locale.ROOT, "%,d", n);
+    }
+
     // ---- warm-up
 
     /** Runs every code path for a while so the JIT has compiled it before anything is timed. */
@@ -121,80 +123,13 @@ final class Experiments {
 
     // ---- 1. edit latency
 
-    /** Something that can be edited: one of our buffers, or Swing's GapContent for comparison. */
-    private interface EditTarget {
-        int length();
-
-        void insert(int position, String text);
-
-        void delete(int position, int count);
-
-        /** False for GapContent, which has no work counters. */
-        boolean counted();
-    }
-
     private EditTarget target(String name, String document) {
         for (BufferKind kind : BufferKind.values()) {
             if (kind.label().equals(name)) {
-                TextBuffer buffer = kind.create(document, work);
-                return new EditTarget() {
-                    @Override
-                    public int length() {
-                        return buffer.length();
-                    }
-
-                    @Override
-                    public void insert(int position, String text) {
-                        buffer.insert(position, text);
-                    }
-
-                    @Override
-                    public void delete(int position, int count) {
-                        buffer.delete(position, count);
-                    }
-
-                    @Override
-                    public boolean counted() {
-                        return true;
-                    }
-                };
+                return EditTarget.of(kind.create(document, work));
             }
         }
-        GapContent content = new GapContent(document.length() + 64);
-        try {
-            content.insertString(0, document);
-        } catch (BadLocationException e) {
-            throw new IllegalStateException(e);
-        }
-        return new EditTarget() {
-            @Override
-            public int length() {
-                return content.length() - 1; // GapContent always ends with an implied '\n'
-            }
-
-            @Override
-            public void insert(int position, String text) {
-                try {
-                    content.insertString(position, text);
-                } catch (BadLocationException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-
-            @Override
-            public void delete(int position, int count) {
-                try {
-                    content.remove(position, count);
-                } catch (BadLocationException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
-
-            @Override
-            public boolean counted() {
-                return false;
-            }
-        };
+        return EditTarget.swingGapContent(document);
     }
 
     private void editLatency() throws IOException {
@@ -222,17 +157,13 @@ final class Experiments {
                                 case END -> n;
                                 case RANDOM -> random.nextInt(n + 1);
                             };
-                            work.reset();
-                            long start = System.nanoTime();
+                            work.start();
                             target.insert(position, PAYLOAD);
-                            long time = System.nanoTime() - start;
-                            inserts.add(time, work.snapshot(time));
+                            inserts.add(work.stop());
 
-                            work.reset();
-                            start = System.nanoTime();
+                            work.start();
                             target.delete(position, PAYLOAD.length());
-                            time = System.nanoTime() - start;
-                            deletes.add(time, work.snapshot(time));
+                            deletes.add(work.stop());
                         }
                         boolean counted = target.counted();
                         String position = where.name().toLowerCase(Locale.ROOT);
@@ -257,8 +188,8 @@ final class Experiments {
     private void longSession() throws IOException {
         int size = config.sessionSize();
         int edits = config.sessionEdits();
-        section("2. What does a long editing session do to the pieces? (" + String.format(Locale.ROOT, "%,d", edits)
-                + " scattered edits on " + String.format(Locale.ROOT, "%,d", size) + " chars; per-edit values over each block)");
+        section("2. What does a long editing session do to the pieces? (" + grouped(edits)
+                + " scattered edits on " + grouped(size) + " chars; per-edit values over each block)");
         out.printf("%-12s %8s %8s %11s %11s %10s %10s%n", "buffer", "edits", "pieces", "nodes med", "nodes p95",
                 "µs med", "µs p95");
         String document = DocGen.words(12, size);
@@ -270,11 +201,9 @@ final class Experiments {
                 TextBuffer buffer = kind.create(document, work);
                 Samples samples = new Samples(block);
                 for (int i = 0; i < ops.length; i++) {
-                    work.reset();
-                    long start = System.nanoTime();
+                    work.start();
                     ops[i].applyTo(buffer);
-                    long time = System.nanoTime() - start;
-                    samples.add(time, work.snapshot(time));
+                    samples.add(work.stop());
                     if (samples.size() == block || i + 1 == ops.length) {
                         csv.row(kind.label(), i + 1, buffer.pieceCount(), samples.medianNodes(), samples.p95Nodes(),
                                 samples.medianNanos(), samples.p95Nanos());
@@ -292,7 +221,7 @@ final class Experiments {
 
     private void matchers() throws IOException {
         int size = config.matcherSize();
-        section("3. How much does a smarter matcher save? (full scan of " + String.format(Locale.ROOT, "%,d", size)
+        section("3. How much does a smarter matcher save? (full scan of " + grouped(size)
                 + " chars in a piece tree, " + config.matcherRepeats() + " runs per row)");
         out.printf("%-6s %-16s %4s %9s %-6s %10s %10s %13s %9s%n", "text", "query", "m", "matches", "algo",
                 "µs med", "µs p95", "comparisons", "per char");
@@ -323,11 +252,9 @@ final class Experiments {
                     }
                     for (int r = 0; r < config.matcherRepeats(); r++) {
                         found[0] = 0;
-                        work.reset();
-                        long start = System.nanoTime();
+                        work.start();
                         matcher.scan(buffer, 0, buffer.length(), query, p -> found[0]++, work);
-                        long time = System.nanoTime() - start;
-                        samples.add(time, work.snapshot(time));
+                        samples.add(work.stop());
                     }
                     double perChar = samples.medianComparisons() / (double) text.length();
                     csv.row(c[0], c[1], query.length, found[0], matcher.name(), samples.medianNanos(),
@@ -352,7 +279,7 @@ final class Experiments {
         int size = config.updateSize();
         String query = "zebra";
         section("4. Is incremental match update worth it? (" + config.updateEdits() + " random edits on "
-                + String.format(Locale.ROOT, "%,d", size) + " chars, query \"" + query + "\"; times in µs)");
+                + grouped(size) + " chars, query \"" + query + "\"; times in µs)");
         out.printf("%-8s %-28s %10s %10s %12s %11s %10s%n", "matches", "strategy", "µs med", "µs p95",
                 "chars read", "moved", "nodes");
         String[] names = {"full re-search", "incremental + sorted array", "incremental + match tree"};
@@ -386,15 +313,13 @@ final class Experiments {
                         buffer.insert(position, text);
                     }
                     for (int s = 0; s < searches.length; s++) {
-                        work.reset();
-                        long start = System.nanoTime();
+                        work.start();
                         if (s == 0) {
                             searches[s].rescanAll();
                         } else {
                             searches[s].replaced(position, removed, text.length());
                         }
-                        long time = System.nanoTime() - start;
-                        samples[s].add(time, work.snapshot(time));
+                        samples[s].add(work.stop());
                     }
                 }
                 int[] expected = searches[0].matches().toArray();
