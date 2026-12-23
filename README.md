@@ -1,6 +1,6 @@
 # Text editor
 
-DSA course project, catalog topic **Responsive Text Editor and Search Core**. A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation.
+A small Swing editor whose text engine is written from scratch: four interchangeable buffers, undo/redo stacks, naive and KMP search with incrementally updated match lists, and work counters on every operation.
 
 ## Quick start
 
@@ -72,7 +72,7 @@ Implementation choices:
 
 - `TextBufferTest`: one suite for all four buffers through the interface (edits at start, middle and end, line index, readers, bounds, 2,000 random edits against a `StringBuilder`, work counts).
 - `ReplayTest`: per buffer, 10,000 seeded mixed edits on a 100,000-character document, then undo everything (must equal the original) and redo everything (must equal the final text). After every edit, undo and redo, it checks the full text against the reference, checks both match lists (match tree + KMP inside the editor, sorted array + naive as a second listener) against a full search of the reference, and runs the AVL invariant checks of the piece tree and the match tree.
-- `EditorTest`: the catalog example (`alpha beta alpha`), history rules, find next/previous, cursor movement, buffer switching.
+- `EditorTest`: a basic search example (`alpha beta alpha`), history rules, find next/previous, cursor movement, buffer switching.
 - `MatcherTest`, `MatchListTest`, `BenchTest`.
 
 ## Bench
@@ -97,4 +97,4 @@ Implementation choices:
 
 ## Not done
 
-Out of scope: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor. The report and charts are still to write.
+Out of scope: no menus, tabs, multiple files, syntax highlighting, word wrap, regex or themes. There is no mouse dragging; Shift+click extends the selection. Tabs are drawn as spaces to the next multiple of 4. Drawing assumes every character is one monospace cell, so wide characters (such as CJK) misalign the cursor.

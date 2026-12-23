@@ -22,10 +22,10 @@ class EditorTest {
         editor.moveTo(to, true);
     }
 
-    /** The example from the project catalog. */
+    /** A basic example: {@code alpha beta alpha}. */
     @ParameterizedTest
     @EnumSource(BufferKind.class)
-    void catalogExample(BufferKind kind) {
+    void basicExample(BufferKind kind) {
         Editor editor = new Editor(kind, "alpha beta alpha");
         editor.setQuery("alpha");
         select(editor, 6, 10);
