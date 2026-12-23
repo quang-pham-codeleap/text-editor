@@ -15,8 +15,8 @@ import texteditor.core.search.Search;
  * work of each part for the stats panel.
  *
  * <p>Rules: a new edit clears redo; consecutive typed
- * characters are one undo step until the cursor moves or another command
- * runs; replacing the selection is one undo step; "\r\n" becomes "\n".
+ * characters are one undo step until a newline is typed, the cursor moves or
+ * another command runs; replacing the selection is one undo step; "\r\n" becomes "\n".
  */
 public final class Editor {
 
@@ -30,7 +30,8 @@ public final class Editor {
     private int cursor;
     private int anchor;           // the other end of the selection; equal to cursor when nothing is selected
     private int goalColumn = -1;  // column that up/down movement tries to keep, -1 when unset
-    private boolean typingRun;    // true while the last command was a typed character
+    private boolean typingRun;    // true while the next typed character joins the last undo step
+    private Edit savedEdit;       // the last edit when the text was saved or loaded, null if there was none
 
     private EditStats lastEdit;
     private SearchStats lastSearch;
@@ -46,6 +47,7 @@ public final class Editor {
     public void load(String text) {
         buffer = kind.create(normalize(text), work);
         history.clear();
+        savedEdit = null;
         moveCaret(0);
         lastEdit = null;
         resetSearch();
@@ -77,6 +79,17 @@ public final class Editor {
         return text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n");
     }
 
+    /** Remembers the current text as saved. The next typed character starts a new undo step. */
+    public void markSaved() {
+        savedEdit = history.last();
+        typingRun = false;
+    }
+
+    /** True if the text differs from the saved one by at least one undo step; undoing back to it gives false. */
+    public boolean isModified() {
+        return history.last() != savedEdit;
+    }
+
     // ---- editing commands
 
     /** A typed character: inserts it at the cursor or replaces the selection. */
@@ -93,7 +106,7 @@ public final class Editor {
         } else {
             replaceRange(selectionStart(), selectionLength(), String.valueOf(c), hasSelection() ? "replace" : "type");
         }
-        typingRun = true;
+        typingRun = c != '\n'; // the newline ends its line's undo step
     }
 
     /** Pasted text: inserted at the cursor or in place of the selection, as one undo step. */

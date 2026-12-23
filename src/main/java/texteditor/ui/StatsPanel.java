@@ -4,6 +4,10 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -15,10 +19,7 @@ import javax.swing.SwingConstants;
 import texteditor.core.EditStats;
 import texteditor.core.Editor;
 import texteditor.core.SearchStats;
-import texteditor.core.Work;
 import texteditor.core.buffer.BufferKind;
-import texteditor.core.buffer.TextBuffer;
-import texteditor.core.history.History;
 
 /**
  * Picks the buffer implementation and shows the work of the last edit, the
@@ -33,30 +34,11 @@ final class StatsPanel extends JPanel {
     private final Editor editor;
     private final JComboBox<BufferKind> buffers = new JComboBox<>(BufferKind.values());
 
-    private final JLabel length = value();
-    private final JLabel lines = value();
-    private final JLabel pieces = value();
-    private final JLabel bufferMemory = value();
+    private final List<Row> rows = new ArrayList<>();
 
-    private final JLabel editOperation = value();
-    private final JLabel editPosition = value();
-    private final JLabel editChange = value();
-    private final JLabel editTime = value();
-    private final JLabel editCopied = value();
-    private final JLabel editVisited = value();
-    private final JLabel editNodes = value();
-
-    private final JLabel searchOperation = value();
-    private final JLabel searchMatches = value();
-    private final JLabel searchTime = value();
-    private final JLabel searchRead = value();
-    private final JLabel searchCompared = value();
-    private final JLabel searchNodes = value();
-    private final JLabel searchMoved = value();
-
-    private final JLabel undoDepth = value();
-    private final JLabel redoDepth = value();
-    private final JLabel historyMemory = value();
+    /** A label and where its text comes from. */
+    private record Row(JLabel label, Supplier<String> value) {
+    }
 
     StatsPanel(Editor editor, EditorWindow window) {
         this.editor = editor;
@@ -75,37 +57,60 @@ final class StatsPanel extends JPanel {
 
         add(header("Buffer"));
         add(buffers);
-        add(row("length", length));
-        add(row("lines", lines));
-        add(row("pieces", pieces));
-        add(row("memory", bufferMemory));
+        addRow("length", () -> Format.count(editor.buffer().length()));
+        addRow("lines", () -> Format.count(editor.buffer().lineCount()));
+        addRow("pieces", () -> editor.buffer().pieceCount() > 0 ? Format.count(editor.buffer().pieceCount()) : NONE);
+        addRow("memory", () -> Format.bytes(editor.buffer().memoryBytes()));
 
         add(header("Last edit"));
-        add(row("operation", editOperation));
-        add(row("position", editPosition));
-        add(row("removed / added", editChange));
-        add(row("time", editTime));
-        add(row("chars copied", editCopied));
-        add(row("chars visited", editVisited));
-        add(row("pieces/nodes visited", editNodes));
+        addEditRow("operation", EditStats::operation);
+        addEditRow("position", edit -> Format.count(edit.position()));
+        addEditRow("removed / added",
+                edit -> "-" + Format.count(edit.removed()) + " / +" + Format.count(edit.inserted()));
+        addEditRow("time", edit -> Format.nanos(edit.work().nanos()));
+        addEditRow("chars copied", edit -> Format.count(edit.work().charsCopied()));
+        addEditRow("chars visited", edit -> Format.count(edit.work().charsVisited()));
+        addEditRow("pieces/nodes visited", edit -> Format.count(edit.work().nodesVisited()));
 
         add(header("Search"));
-        add(row("operation", searchOperation));
-        add(row("matches", searchMatches));
-        add(row("time", searchTime));
-        add(row("chars read", searchRead));
-        add(row("comparisons", searchCompared));
-        add(row("nodes visited", searchNodes));
-        add(row("matches moved", searchMoved));
+        addSearchRow("operation", SearchStats::operation);
+        addSearchRow("matches", search -> Format.count(search.matches()));
+        addSearchRow("time", search -> Format.nanos(search.work().nanos()));
+        addSearchRow("chars read", search -> Format.count(search.work().charsVisited()));
+        addSearchRow("comparisons", search -> Format.count(search.work().comparisons()));
+        addSearchRow("nodes visited", search -> Format.count(search.work().nodesVisited()));
+        addSearchRow("matches moved", search -> Format.count(search.work().matchesMoved()));
 
         add(header("History"));
-        add(row("undo depth", undoDepth));
-        add(row("redo depth", redoDepth));
-        add(row("memory", historyMemory));
+        addRow("undo depth", () -> Format.count(editor.history().undoDepth()));
+        addRow("redo depth", () -> Format.count(editor.history().redoDepth()));
+        addRow("memory", () -> Format.bytes(editor.history().bytes()));
         add(Box.createVerticalGlue());
     }
 
-    private static JLabel value() {
+    void refresh() {
+        for (Row row : rows) {
+            row.label.setText(row.value.get());
+        }
+    }
+
+    private void addRow(String name, Supplier<String> value) {
+        JLabel label = valueLabel();
+        rows.add(new Row(label, value));
+        add(row(name, label));
+    }
+
+    /** A row about the last edit; shows a dash while there is none. */
+    private void addEditRow(String name, Function<EditStats, String> value) {
+        addRow(name, () -> editor.lastEdit() == null ? NONE : value.apply(editor.lastEdit()));
+    }
+
+    /** A row about the last search; shows a dash while there is none. */
+    private void addSearchRow(String name, Function<SearchStats, String> value) {
+        addRow(name, () -> editor.lastSearch() == null ? NONE : value.apply(editor.lastSearch()));
+    }
+
+    private static JLabel valueLabel() {
         JLabel label = new JLabel(NONE);
         label.setFont(VALUE_FONT);
         label.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -128,52 +133,5 @@ final class StatsPanel extends JPanel {
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
         return row;
-    }
-
-    void refresh() {
-        TextBuffer buffer = editor.buffer();
-        length.setText(Format.count(buffer.length()));
-        lines.setText(Format.count(buffer.lineCount()));
-        pieces.setText(buffer.pieceCount() > 0 ? Format.count(buffer.pieceCount()) : NONE);
-        bufferMemory.setText(Format.bytes(buffer.memoryBytes()));
-
-        EditStats edit = editor.lastEdit();
-        if (edit == null) {
-            for (JLabel label : new JLabel[] {editOperation, editPosition, editChange, editTime,
-                    editCopied, editVisited, editNodes}) {
-                label.setText(NONE);
-            }
-        } else {
-            Work work = edit.work();
-            editOperation.setText(edit.operation());
-            editPosition.setText(Format.count(edit.position()));
-            editChange.setText("-" + Format.count(edit.removed()) + " / +" + Format.count(edit.inserted()));
-            editTime.setText(Format.nanos(work.nanos()));
-            editCopied.setText(Format.count(work.charsCopied()));
-            editVisited.setText(Format.count(work.charsVisited()));
-            editNodes.setText(Format.count(work.nodesVisited()));
-        }
-
-        SearchStats search = editor.lastSearch();
-        if (search == null) {
-            for (JLabel label : new JLabel[] {searchOperation, searchMatches, searchTime, searchRead,
-                    searchCompared, searchNodes, searchMoved}) {
-                label.setText(NONE);
-            }
-        } else {
-            Work work = search.work();
-            searchOperation.setText(search.operation());
-            searchMatches.setText(Format.count(search.matches()));
-            searchTime.setText(Format.nanos(work.nanos()));
-            searchRead.setText(Format.count(work.charsVisited()));
-            searchCompared.setText(Format.count(work.comparisons()));
-            searchNodes.setText(Format.count(work.nodesVisited()));
-            searchMoved.setText(Format.count(work.matchesMoved()));
-        }
-
-        History history = editor.history();
-        undoDepth.setText(Format.count(history.undoDepth()));
-        redoDepth.setText(Format.count(history.redoDepth()));
-        historyMemory.setText(Format.bytes(history.bytes()));
     }
 }

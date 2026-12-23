@@ -10,6 +10,7 @@ import texteditor.bench.Bench;
 import texteditor.core.Editor;
 import texteditor.core.buffer.BufferKind;
 import texteditor.ui.EditorWindow;
+import texteditor.ui.TextFile;
 
 /**
  * Entry point.
@@ -29,22 +30,14 @@ public final class App {
             Bench.main(Arrays.copyOfRange(args, 1, args.length));
             return;
         }
-        String text = "";
-        String name = "untitled";
-        if (args.length > 0) {
-            Path file = Path.of(args[0]);
-            text = EditorWindow.readUtf8(file);
-            name = file.getFileName().toString();
-        }
-        String initialText = text;
-        String initialName = name;
+        TextFile.Loaded loaded = args.length > 0 ? TextFile.read(Path.of(args[0])) : new TextFile.Loaded(null, "");
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
                 // keep the default look and feel
             }
-            EditorWindow.open(new Editor(BufferKind.PIECE_TREE, initialText), initialName);
+            EditorWindow.open(new Editor(BufferKind.PIECE_TREE, loaded.text()), loaded.file());
         });
     }
 }

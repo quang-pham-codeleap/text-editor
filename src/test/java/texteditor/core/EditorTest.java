@@ -59,6 +59,46 @@ class EditorTest {
 
     @ParameterizedTest
     @EnumSource(BufferKind.class)
+    void aNewlineEndsTheTypingRun(BufferKind kind) {
+        Editor editor = new Editor(kind, "");
+        type(editor, "one\ntwo\nthree");
+        assertEquals(3, editor.history().undoDepth());
+        editor.undo();
+        assertEquals("one\ntwo\n", editor.text());
+        editor.undo();
+        assertEquals("one\n", editor.text());
+        editor.redo();
+        editor.redo();
+        assertEquals("one\ntwo\nthree", editor.text());
+    }
+
+    @ParameterizedTest
+    @EnumSource(BufferKind.class)
+    void modifiedFollowsSaveUndoAndRedo(BufferKind kind) {
+        Editor editor = new Editor(kind, "text");
+        assertFalse(editor.isModified());
+        type(editor, "ab");
+        assertTrue(editor.isModified());
+        editor.markSaved();
+        assertFalse(editor.isModified());
+        type(editor, "c"); // a new undo step, so undo can return to the saved text
+        assertTrue(editor.isModified());
+        editor.undo();
+        assertEquals("abtext", editor.text());
+        assertFalse(editor.isModified());
+        editor.undo();
+        assertTrue(editor.isModified());
+        editor.redo();
+        assertFalse(editor.isModified());
+        editor.undo();
+        type(editor, "ab"); // the saved step is gone, even though the text is the same
+        assertTrue(editor.isModified());
+        editor.load("new");
+        assertFalse(editor.isModified());
+    }
+
+    @ParameterizedTest
+    @EnumSource(BufferKind.class)
     void movingTheCursorEndsTheTypingRun(BufferKind kind) {
         Editor editor = new Editor(kind, "");
         type(editor, "ab");

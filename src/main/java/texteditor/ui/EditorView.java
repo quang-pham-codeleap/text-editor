@@ -8,16 +8,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.Toolkit;
-import java.awt.datatransfer.DataFlavor;
-import java.awt.datatransfer.StringSelection;
-import java.awt.datatransfer.UnsupportedFlavorException;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.io.IOException;
 import javax.swing.JComponent;
 import javax.swing.JViewport;
 import javax.swing.Scrollable;
@@ -45,11 +37,8 @@ final class EditorView extends JComponent implements Scrollable {
     private static final Color MATCH = new Color(0xFFF0A0);
     private static final Color CURRENT_MATCH = new Color(0xFFB454);
     private static final Color CARET = new Color(0x1F2328);
-    private static final int MENU = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-    private static final boolean MAC = MENU == InputEvent.META_DOWN_MASK;
 
     private final Editor editor;
-    private final EditorWindow window;
     private final int lineHeight;
     private final int charWidth;
     private final int ascent;
@@ -57,7 +46,6 @@ final class EditorView extends JComponent implements Scrollable {
 
     EditorView(Editor editor, EditorWindow window) {
         this.editor = editor;
-        this.window = window;
         setFont(new Font(Font.MONOSPACED, Font.PLAIN, 14));
         FontMetrics metrics = getFontMetrics(getFont());
         lineHeight = metrics.getHeight();
@@ -66,7 +54,7 @@ final class EditorView extends JComponent implements Scrollable {
         setOpaque(true);
         setFocusable(true);
         setFocusTraversalKeysEnabled(false); // Tab is text, not focus traversal
-        addKeyListener(new Keys());
+        addKeyListener(new EditorKeys(editor, window, this::pageLines));
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -308,157 +296,6 @@ final class EditorView extends JComponent implements Scrollable {
             int x = PAD + visible.columns[i][cursor - visible.starts[i]] * charWidth;
             g.setColor(CARET);
             g.fillRect(x - 1, PAD + line * lineHeight, 2, lineHeight);
-        }
-    }
-
-    // ---- keyboard
-
-    private final class Keys extends KeyAdapter {
-
-        @Override
-        public void keyPressed(KeyEvent e) {
-            boolean shift = e.isShiftDown();
-            boolean menu = (e.getModifiersEx() & MENU) != 0;
-            boolean textChanged = false;
-            switch (e.getKeyCode()) {
-                case KeyEvent.VK_LEFT -> {
-                    if (menu && MAC) {
-                        editor.moveLineStart(shift);
-                    } else {
-                        editor.moveLeft(shift);
-                    }
-                }
-                case KeyEvent.VK_RIGHT -> {
-                    if (menu && MAC) {
-                        editor.moveLineEnd(shift);
-                    } else {
-                        editor.moveRight(shift);
-                    }
-                }
-                case KeyEvent.VK_UP -> {
-                    if (menu && MAC) {
-                        editor.moveDocumentStart(shift);
-                    } else {
-                        editor.moveLines(-1, shift);
-                    }
-                }
-                case KeyEvent.VK_DOWN -> {
-                    if (menu && MAC) {
-                        editor.moveDocumentEnd(shift);
-                    } else {
-                        editor.moveLines(1, shift);
-                    }
-                }
-                case KeyEvent.VK_HOME -> {
-                    if (menu) {
-                        editor.moveDocumentStart(shift);
-                    } else {
-                        editor.moveLineStart(shift);
-                    }
-                }
-                case KeyEvent.VK_END -> {
-                    if (menu) {
-                        editor.moveDocumentEnd(shift);
-                    } else {
-                        editor.moveLineEnd(shift);
-                    }
-                }
-                case KeyEvent.VK_PAGE_UP -> editor.moveLines(-pageLines(), shift);
-                case KeyEvent.VK_PAGE_DOWN -> editor.moveLines(pageLines(), shift);
-                case KeyEvent.VK_BACK_SPACE -> {
-                    editor.backspace();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_DELETE -> {
-                    editor.deleteForward();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_Z -> {
-                    if (!menu) {
-                        return;
-                    }
-                    if (shift) {
-                        editor.redo();
-                    } else {
-                        editor.undo();
-                    }
-                    textChanged = true;
-                }
-                case KeyEvent.VK_Y -> {
-                    if (!menu) {
-                        return;
-                    }
-                    editor.redo();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_V -> {
-                    if (!menu) {
-                        return;
-                    }
-                    paste();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_X -> {
-                    if (!menu) {
-                        return;
-                    }
-                    copy();
-                    editor.deleteSelection();
-                    textChanged = true;
-                }
-                case KeyEvent.VK_C -> {
-                    if (!menu) {
-                        return;
-                    }
-                    copy();
-                }
-                case KeyEvent.VK_A -> {
-                    if (!menu) {
-                        return;
-                    }
-                    editor.selectAll();
-                }
-                default -> {
-                    return; // not ours: typed characters arrive in keyTyped, Ctrl+F/O go to the window
-                }
-            }
-            e.consume();
-            window.commandDone(textChanged);
-        }
-
-        @Override
-        public void keyTyped(KeyEvent e) {
-            if (e.isControlDown() || e.isMetaDown()) {
-                return;
-            }
-            char c = e.getKeyChar();
-            if (c == '\r') {
-                c = '\n';
-            }
-            if (c == KeyEvent.CHAR_UNDEFINED || c == 127 || (c < ' ' && c != '\n' && c != '\t')) {
-                return; // Backspace, Delete, Escape and other control characters
-            }
-            e.consume();
-            editor.type(c);
-            window.commandDone(true);
-        }
-    }
-
-    private void paste() {
-        try {
-            Object data = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            if (data instanceof String text) {
-                editor.insert(text);
-            }
-        } catch (UnsupportedFlavorException | IOException | IllegalStateException ignored) {
-            // clipboard empty, busy or not text: nothing to paste
-        }
-    }
-
-    private void copy() {
-        if (editor.hasSelection()) {
-            StringSelection selection = new StringSelection(editor.selectedText());
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, selection);
         }
     }
 

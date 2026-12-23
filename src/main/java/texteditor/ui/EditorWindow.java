@@ -1,21 +1,16 @@
 package texteditor.ui;
 
 import java.awt.BorderLayout;
+import java.awt.Desktop;
 import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import javax.swing.AbstractAction;
-import javax.swing.InputMap;
 import javax.swing.JComponent;
-import javax.swing.JFileChooser;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -34,60 +29,79 @@ public final class EditorWindow {
     private final JScrollPane scroll;
     private final FindBar findBar;
     private final StatsPanel stats;
-    private File lastDirectory;
+    private final FileCommands files;
 
-    private EditorWindow(Editor editor, String name) {
+    private EditorWindow(Editor editor, TextFile file) {
         this.editor = editor;
         view = new EditorView(editor, this);
         scroll = new JScrollPane(view);
         findBar = new FindBar(editor, this);
         stats = new StatsPanel(editor, this);
+        files = new FileCommands(editor, file, frame);
 
-        frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+        frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                if (files.confirmDiscard()) {
+                    System.exit(0);
+                }
+            }
+        });
+        handleQuit();
         frame.add(scroll, BorderLayout.CENTER);
         frame.add(stats, BorderLayout.EAST);
         frame.add(findBar, BorderLayout.SOUTH);
         bindWindowKeys();
-        setTitle(name);
         frame.setSize(1120, 740);
         frame.setLocationRelativeTo(null);
         refreshPanels();
     }
 
-    /** Opens a window on {@code editor}. Call on the Swing event thread. */
-    public static void open(Editor editor, String name) {
-        EditorWindow window = new EditorWindow(editor, name);
+    /**
+     * Opens a window on {@code editor}, which holds the text of {@code file},
+     * or on a new document if {@code file} is null. Call on the Swing event thread.
+     */
+    public static void open(Editor editor, TextFile file) {
+        EditorWindow window = new EditorWindow(editor, file);
         window.frame.setVisible(true);
         window.view.requestFocusInWindow();
     }
 
-    /** Reads a text file as UTF-8 (malformed bytes become U+FFFD) and drops a byte order mark. */
-    public static String readUtf8(Path path) throws IOException {
-        String text = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
-        return text.startsWith("﻿") ? text.substring(1) : text;
-    }
-
     private void bindWindowKeys() {
+        bind(KeyEvent.VK_F, "find", findBar::open);
+        bind(KeyEvent.VK_O, "open", this::openFile);
+        bind(KeyEvent.VK_S, "save", this::saveFile);
+    }
+
+    /** Runs {@code command} on Ctrl (Cmd on macOS) + {@code key}, wherever the focus is in the window. */
+    private void bind(int key, String name, Runnable command) {
         int menu = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
-        InputMap keys = frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
-        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, menu), "find");
-        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_O, menu), "open");
-        frame.getRootPane().getActionMap().put("find", new AbstractAction() {
+        JComponent root = frame.getRootPane();
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key, menu), name);
+        root.getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                findBar.open();
-            }
-        });
-        frame.getRootPane().getActionMap().put("open", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openFile();
+                command.run();
             }
         });
     }
 
-    private void setTitle(String name) {
-        frame.setTitle("Text editor — " + name);
+    /** Cmd+Q on macOS exits without a window-closing event, so it needs its own check. */
+    private void handleQuit() {
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
+            Desktop.getDesktop().setQuitHandler((e, response) -> {
+                if (files.confirmDiscard()) {
+                    response.performQuit();
+                } else {
+                    response.cancelQuit();
+                }
+            });
+        }
+    }
+
+    private void refreshTitle() {
+        frame.setTitle("Text editor — " + files.documentName() + (editor.isModified() ? " (unsaved changes)" : ""));
     }
 
     // ---- called by the parts of the window
@@ -119,25 +133,22 @@ public final class EditorWindow {
     }
 
     private void refreshPanels() {
+        refreshTitle();
         findBar.refresh();
         stats.refresh();
     }
 
+    private void saveFile() {
+        files.save();
+        refreshPanels();
+    }
+
     private void openFile() {
-        JFileChooser chooser = new JFileChooser(lastDirectory);
-        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
+        boolean opened = files.open();
+        refreshPanels(); // even if cancelled: the old document may have been saved first
+        if (!opened) {
             return;
         }
-        File file = chooser.getSelectedFile();
-        lastDirectory = file.getParentFile();
-        try {
-            editor.load(readUtf8(file.toPath()));
-        } catch (IOException | OutOfMemoryError e) {
-            JOptionPane.showMessageDialog(frame, "Could not open " + file.getName() + ": " + e.getMessage(),
-                    "Open", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        setTitle(file.getName());
         view.documentReplaced();
         view.invalidate();
         scroll.validate();
@@ -146,6 +157,5 @@ public final class EditorWindow {
             view.requestFocusInWindow();
         });
         view.repaint();
-        refreshPanels();
     }
 }
